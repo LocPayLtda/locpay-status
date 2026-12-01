@@ -5,7 +5,8 @@ name: Monitor de disponibilidade
 # (só agenda/execução manual; nenhum push). Estado = issue aberta com o rótulo "fora-do-ar".
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    # Minutos 2,7,12...: fora do minuto cheio, quando o GitHub mais atrasa ou pula agendamentos.
+    - cron: '2-59/5 * * * *'
   workflow_dispatch:
     inputs:
       simular_queda:
