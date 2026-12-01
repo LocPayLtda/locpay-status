@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
+    inputs:
+      simular_queda:
+        description: "Teste: simula uma queda (abre a issue e manda os avisos marcados como TESTE). A próxima checagem normal fecha e avisa a volta."
+        type: boolean
+        default: false
 
 concurrency:
   group: uptime-monitor
@@ -41,6 +46,7 @@ jobs:
           AWS_SES_REGION: ${{ vars.ALERT_AWS_SES_REGION }}
           ALERT_EMAIL_FROM: ${{ vars.ALERT_EMAIL_FROM }}
           ALERT_GITHUB_USERS: ${{ vars.ALERT_GITHUB_USERS }}
+          SIMULAR_QUEDA: ${{ inputs.simular_queda && '1' || '' }}
         run: bash .github/scripts/uptime-monitor.sh
 
       # O GitHub desliga agendamentos de repositório público após 60 dias sem atividade.

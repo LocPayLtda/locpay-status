@@ -19,6 +19,10 @@ Verifica a cada 5 minutos, de fora do servidor, se o site e a API da LocPay est�
 
 Canal sem configuração só gera um aviso no log; a checagem continua.
 
+## Teste de ponta a ponta
+
+Actions > "Monitor de disponibilidade" > Run workflow, marcando "simular_queda". Abre a issue "[TESTE] Sistema fora do ar" e manda os avisos marcados como TESTE. A próxima checagem normal (até 5 minutos) fecha a issue e avisa a volta.
+
 ## Teste local
 
 ```bash

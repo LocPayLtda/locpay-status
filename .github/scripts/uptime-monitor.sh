@@ -19,6 +19,13 @@ FRONTEND_URL="${FRONTEND_HEALTH_URL:-https://locpay.com.br/api/health}"
 ATTEMPTS="${UPTIME_ATTEMPTS:-3}"
 WAIT="${UPTIME_RETRY_WAIT:-30}"
 LABEL="fora-do-ar"
+# Simulação (workflow_dispatch com simular_queda): a API "cai" de propósito e tudo sai como TESTE.
+TAG=""
+if [ -n "${SIMULAR_QUEDA:-}" ]; then
+  BACKEND_URL="${BACKEND_URL%/}-simulacao-de-queda"
+  ATTEMPTS=1
+  TAG="[TESTE] "
+fi
 RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-LocPayLtda/locpay-status}/actions/runs/${GITHUB_RUN_ID:-0}"
 
 warn() { echo "::warning::$*"; }
@@ -124,12 +131,14 @@ now="$(date +%s)"
 
 # ---------- estado (issue aberta com o rótulo) ----------
 gh label create "$LABEL" --color B60205 --description "Monitor de disponibilidade: sistema fora do ar" >/dev/null 2>&1 || true
-if ! open_json="$(gh issue list --label "$LABEL" --state open --json number,createdAt --limit 1)"; then
+if ! open_json="$(gh issue list --label "$LABEL" --state open --json number,createdAt,title --limit 1)"; then
   warn "Não consegui ler o estado (issues). Nada foi avisado nesta execução."
   exit 0
 fi
 issue="$(jq -r '.[0].number // empty' <<<"$open_json")"
 created="$(jq -r '.[0].createdAt // empty' <<<"$open_json")"
+# A volta de uma queda simulada também sai marcada como TESTE.
+case "$(jq -r '.[0].title // empty' <<<"$open_json")" in "[TESTE]"*) TAG="[TESTE] " ;; esac
 
 if [ "$nfail" -gt 0 ]; then
   summary="$(printf '%s; ' "${failures[@]}")"; summary="${summary%; }"
@@ -141,18 +150,19 @@ if [ "$nfail" -gt 0 ]; then
 
 Motivo: $summary
 
-Primeira detecção: $RUN_URL
+${TAG:+Simulação: esta queda foi provocada por um teste manual do monitor. O sistema não caiu de verdade.
+}Primeira detecção: $RUN_URL
 
 Esta issue é aberta e fechada pelo monitor de disponibilidade (.github/workflows/uptime.yml). Fecha sozinha quando o sistema voltar."
   m="$(mentions)"
   [ -n "$m" ] && body="$body
 
 Avisando: $m"
-  if ! gh issue create --title "Sistema fora do ar" --label "$LABEL" --body "$body" >/dev/null; then
+  if ! gh issue create --title "${TAG}Sistema fora do ar" --label "$LABEL" --body "$body" >/dev/null; then
     warn "Não consegui abrir a issue de estado; sem ela o aviso se repetiria a cada 5 min. Nada foi avisado."
     exit 0
   fi
-  notify "LocPay fora do ar" "ALERTA: LocPay fora do ar desde $(hhmm "$now"). $summary. Detalhes: $RUN_URL"
+  notify "${TAG}LocPay fora do ar" "${TAG}ALERTA: LocPay fora do ar desde $(hhmm "$now"). $summary. Detalhes: $RUN_URL"
   exit 0
 fi
 
@@ -161,7 +171,7 @@ if [ -n "$issue" ]; then
   start="$(jq -rn --arg c "$created" '$c|fromdateiso8601')"
   mins=$(( (now - start) / 60 ))
   dur="${mins}min"; [ "$mins" -ge 60 ] && dur="$((mins / 60))h$(printf '%02d' $((mins % 60)))min"
-  msg="OK: LocPay voltou ao ar às $(hhmm "$now"). Ficou fora por cerca de $dur (desde $(hhmm "$start")). Detalhes: $RUN_URL"
+  msg="${TAG}OK: LocPay voltou ao ar às $(hhmm "$now"). Ficou fora por cerca de $dur (desde $(hhmm "$start")). Detalhes: $RUN_URL"
   m="$(mentions)"
   cbody="Voltou ao ar às $(hhmm "$now") (Brasília). Duração aproximada: $dur. Checagem: $RUN_URL"
   [ -n "$m" ] && cbody="$cbody
@@ -170,7 +180,7 @@ $m"
   gh issue comment "$issue" --body "$cbody" >/dev/null \
     || warn "Não consegui comentar na issue #$issue."
   if gh issue close "$issue" >/dev/null; then
-    notify "LocPay voltou ao ar" "$msg"
+    notify "${TAG}LocPay voltou ao ar" "$msg"
   else
     warn "Não consegui fechar a issue #$issue; o aviso de volta será tentado na próxima execução."
   fi

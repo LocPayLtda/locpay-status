@@ -41,7 +41,8 @@ printf 'gh %s\n' "$(printf '%s ' "$@" | tr '\n' ' ')" >> "$GH_LOG"
 case "$1 $2" in
   "label create") exit 0 ;;
   "issue list") if [ -f "$STATE" ]; then echo "[$(cat "$STATE")]"; else echo "[]"; fi ;;
-  "issue create") echo '{"number":7,"createdAt":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"}' > "$STATE" ;;
+  "issue create") title=""; prev=""; for x in "$@"; do [ "$prev" = "--title" ] && title="$x"; prev="$x"; done
+                  jq -cn --arg t "$title" --arg c "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{number:7,createdAt:$c,title:$t}' > "$STATE" ;;
   "issue comment") ;;
   "issue close") rm -f "$STATE" ;;
 esac
@@ -117,6 +118,15 @@ rm -f "$tmp/issue.json"
 echo "9) sem ALERT_GITHUB_USERS: issue sem linha de aviso"
 reset; echo backend500 > "$tmp/mode"; run "${full[@]}" >/dev/null
 check "sem 'Avisando'" '! grep -q "Avisando" "$tmp/gh.log"'
+rm -f "$tmp/issue.json"
+
+echo "10) simulação: tudo no ar, mas a checagem usa a URL de teste e marca TESTE"
+reset; echo up > "$tmp/mode"; run "${full[@]}" SIMULAR_QUEDA=1 >/dev/null
+check "abriu issue [TESTE]" 'grep "issue create" "$tmp/gh.log" | grep -q "\[TESTE\] Sistema fora do ar"'
+check "WhatsApp marcado TESTE" 'grep sendText "$tmp/req.log" | grep -q "\[TESTE\] ALERTA"'
+reset; run "${full[@]}" >/dev/null
+check "checagem normal seguinte fecha e avisa a volta" 'grep -q "issue close" "$tmp/gh.log" && grep -q "voltou ao ar" "$tmp/req.log"'
+check "volta da simulação marcada TESTE" 'grep sendText "$tmp/req.log" | grep -q "\[TESTE\] OK: LocPay voltou"'
 rm -f "$tmp/issue.json"
 
 [ "$fail" = 0 ] && echo "TUDO OK" || { echo "COM FALHAS"; exit 1; }
