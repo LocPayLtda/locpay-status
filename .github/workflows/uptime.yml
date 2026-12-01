@@ -1,0 +1,57 @@
+name: Monitor de disponibilidade
+
+# Roda FORA do servidor (nos runners do GitHub): se o EasyPanel inteiro cair, ainda avisa.
+# Não faz checkout de deploy, não publica nada e não dispara o workflow "Deploy Backend"
+# (só agenda/execução manual; nenhum push). Estado = issue aberta com o rótulo "fora-do-ar".
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: uptime-monitor
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: write # só para o passo "manter o agendamento ligado"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout (só o script)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      - name: Checar e avisar na mudança de estado
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVOLUTION_API_URL: ${{ secrets.EVOLUTION_API_URL }}
+          EVOLUTION_API_KEY: ${{ secrets.EVOLUTION_API_KEY }}
+          EVOLUTION_API_INSTANCE: ${{ secrets.EVOLUTION_API_INSTANCE }}
+          WHATSAPP_ALERT_GROUP_JID: ${{ secrets.WHATSAPP_ALERT_GROUP_JID }}
+          ALERT_EMAILS: ${{ secrets.ALERT_EMAILS }}
+          AWS_SES_ACCESS_KEY_ID: ${{ secrets.ALERT_AWS_SES_ACCESS_KEY_ID }}
+          AWS_SES_SECRET_ACCESS_KEY: ${{ secrets.ALERT_AWS_SES_SECRET_ACCESS_KEY }}
+          AWS_SES_REGION: ${{ vars.ALERT_AWS_SES_REGION }}
+          ALERT_EMAIL_FROM: ${{ vars.ALERT_EMAIL_FROM }}
+          ALERT_GITHUB_USERS: ${{ vars.ALERT_GITHUB_USERS }}
+        run: bash .github/scripts/uptime-monitor.sh
+
+      # O GitHub desliga agendamentos de repositório público após 60 dias sem atividade.
+      # Uma vez por dia (primeira execução após 12:00 UTC), reativa o próprio workflow pela API,
+      # o que conta como atividade. Falha aqui não afeta a checagem.
+      - name: Manter o agendamento ligado
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$(date -u +%H)" = "12" ] && [ "$(date -u +%M)" -lt 5 ]; then
+            gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/uptime.yml/enable" \
+              && echo "Agendamento reativado." || echo "::warning::Não consegui reativar o agendamento."
+          fi
