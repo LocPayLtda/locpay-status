@@ -20,6 +20,11 @@ class H(BaseHTTPRequestHandler):
             if m == "backend500": return self._send(500)
             if m == "nodb": return self._send(200, '{"status":"ok","database":"disconnected"}')
             return self._send(200, '{"status":"ok","uptime":1,"database":"connected"}')
+        if self.path.startswith("/group/fetchAllGroups/"):
+            open(log, "a").write(json.dumps({"path": self.path, "apikey": self.headers.get("apikey")}) + "\n")
+            return self._send(200, json.dumps([{"id": "111@g.us", "subject": "Outro grupo"},
+                                               {"id": "999@g.us", "subject": "LocPay 💙🚀 [Geral]"},
+                                               {"id": "222@g.us", "subject": "Geral antigo"}]))
         if self.path == "/api/health":
             return self._send(502 if m == "front502" else 200, '{"ok":true}')
         self._send(404)
@@ -127,6 +132,25 @@ check "WhatsApp marcado TESTE" 'grep sendText "$tmp/req.log" | grep -q "\[TESTE\
 reset; run "${full[@]}" >/dev/null
 check "checagem normal seguinte fecha e avisa a volta" 'grep -q "issue close" "$tmp/gh.log" && grep -q "voltou ao ar" "$tmp/req.log"'
 check "volta da simulação marcada TESTE" 'grep sendText "$tmp/req.log" | grep -q "\[TESTE\] OK: LocPay voltou"'
+rm -f "$tmp/issue.json"
+
+echo "11) grupo pelo nome: acha o JID sem imprimir; nome não encontrado só avisa"
+named=(EVOLUTION_API_URL="http://127.0.0.1:$port" EVOLUTION_API_KEY=fake-key EVOLUTION_API_INSTANCE=inst)
+reset; echo backend500 > "$tmp/mode"; out="$(run "${named[@]}" WHATSAPP_ALERT_GROUP_NAME="LocPay 💙🚀 [Geral]" 2>&1)"
+check "enviou para o JID achado pelo nome exato" 'grep sendText "$tmp/req.log" | grep -q "999@g.us"'
+check "JID não aparece na saída" '! echo "$out" | grep -q "999@g.us"'
+rm -f "$tmp/issue.json"
+reset; out="$(run "${named[@]}" WHATSAPP_ALERT_GROUP_NAME="locpay" 2>&1)"
+check "nome parcial (único) também acha" 'grep sendText "$tmp/req.log" | grep -q "999@g.us"'
+rm -f "$tmp/issue.json"
+reset; out="$(run "${named[@]}" WHATSAPP_ALERT_GROUP_NAME="geral" 2>&1)"; rc=$?
+check "nome ambíguo: não envia, avisa e sai com 0" '[ $rc = 0 ] && ! grep -q sendText "$tmp/req.log" && echo "$out" | grep -q "não achei um grupo"'
+rm -f "$tmp/issue.json"
+reset; out="$(run "${named[@]}" WHATSAPP_ALERT_GROUP_NAME="Inexistente" 2>&1)"
+check "nome inexistente: não envia" '! grep -q sendText "$tmp/req.log"'
+rm -f "$tmp/issue.json"
+reset; echo backend500 > "$tmp/mode"; run "${full[@]}" WHATSAPP_ALERT_GROUP_NAME="Outro grupo" >/dev/null
+check "JID configurado tem prioridade sobre o nome" 'grep sendText "$tmp/req.log" | grep -q "000@g.us" && ! grep -q fetchAllGroups "$tmp/req.log"'
 rm -f "$tmp/issue.json"
 
 [ "$fail" = 0 ] && echo "TUDO OK" || { echo "COM FALHAS"; exit 1; }

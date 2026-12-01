@@ -14,7 +14,7 @@ Verifica a cada 5 minutos, de fora do servidor, se o site e a API da LocPay est�
 | Canal | Configuração | Observação |
 |---|---|---|
 | Menção na issue (e-mail do GitHub) | variável `ALERT_GITHUB_USERS` (logins separados por vírgula) | Não depende do servidor da LocPay |
-| WhatsApp (grupo) | secrets `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_API_INSTANCE`, `WHATSAPP_ALERT_GROUP_JID` | O Evolution roda no mesmo servidor: não avisa se o servidor inteiro cair |
+| WhatsApp (grupo) | secrets `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_API_INSTANCE`; e o grupo: secret `WHATSAPP_ALERT_GROUP_JID` ou a variável `WHATSAPP_ALERT_GROUP_NAME` (o monitor procura o grupo pelo nome na hora de avisar) | O Evolution roda no mesmo servidor: não avisa se o servidor inteiro cair |
 | E-mail (AWS SES) | secrets `ALERT_EMAILS`, `ALERT_AWS_SES_ACCESS_KEY_ID`, `ALERT_AWS_SES_SECRET_ACCESS_KEY`; variáveis opcionais `ALERT_AWS_SES_REGION`, `ALERT_EMAIL_FROM` | Use um usuário IAM só com `ses:SendEmail` |
 
 Canal sem configuração só gera um aviso no log; a checagem continua.

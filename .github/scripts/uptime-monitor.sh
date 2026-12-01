@@ -7,6 +7,8 @@
 # Variáveis (todas opcionais para o script rodar; o que faltar vira aviso):
 #   BACKEND_HEALTH_URL, FRONTEND_HEALTH_URL, UPTIME_ATTEMPTS (3), UPTIME_RETRY_WAIT (30)
 #   EVOLUTION_API_URL, EVOLUTION_API_KEY, EVOLUTION_API_INSTANCE, WHATSAPP_ALERT_GROUP_JID
+#   WHATSAPP_ALERT_GROUP_NAME: alternativa ao JID. O monitor busca o grupo pelo nome na hora de
+#     avisar (nome exato; senão, o único grupo cujo nome contém o texto). O JID nunca é impresso.
 #   ALERT_EMAILS, AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY, AWS_SES_REGION, ALERT_EMAIL_FROM
 #   ALERT_GITHUB_USERS: logins do GitHub (separados por vírgula ou espaço) mencionados na issue.
 #     O GitHub manda e-mail para quem é mencionado. É o único canal que não depende do servidor
@@ -66,12 +68,33 @@ hhmm() { # epoch -> "dd/mm HH:MM" em horário de Brasília
     || TZ=America/Sao_Paulo date -r "$e" '+%d/%m %H:%M'
 }
 
+# Acha o JID do grupo pelo nome (só leitura no Evolution). Imprime o JID ou nada.
+resolve_group_jid() {
+  local url="$1" key="$2" inst="$3" name="$4" groups
+  groups="$(curl -sS --max-time 20 -H "apikey: $key" \
+    "${url%/}/group/fetchAllGroups/$(jq -rn --arg i "$inst" '$i|@uri')?getParticipants=false" 2>/dev/null)" || return 0
+  jq -r --arg n "$name" '
+    (if type == "array" then . else [] end) as $g
+    | ([$g[] | select(.subject == $n) | .id] | first)
+      // ([$g[] | select((.subject // "") | ascii_downcase | contains($n | ascii_downcase)) | .id]
+          | if length == 1 then .[0] else empty end)
+    // empty' <<<"$groups" 2>/dev/null
+}
+
 send_whatsapp() {
   local text="$1" url key inst jid code
   url="${EVOLUTION_API_URL:-}"; key="${EVOLUTION_API_KEY:-}"; inst="${EVOLUTION_API_INSTANCE:-}"; jid="${WHATSAPP_ALERT_GROUP_JID:-}"
-  if [ -z "$url" ] || [ -z "$key" ] || [ -z "$inst" ] || [ -z "$jid" ]; then
-    warn "WhatsApp não enviado: secrets EVOLUTION_API_URL/KEY/INSTANCE e WHATSAPP_ALERT_GROUP_JID não configurados."
+  if [ -z "$url" ] || [ -z "$key" ] || [ -z "$inst" ] || { [ -z "$jid" ] && [ -z "${WHATSAPP_ALERT_GROUP_NAME:-}" ]; }; then
+    warn "WhatsApp não enviado: secrets EVOLUTION_API_URL/KEY/INSTANCE e WHATSAPP_ALERT_GROUP_JID (ou a variável WHATSAPP_ALERT_GROUP_NAME) não configurados."
     return 0
+  fi
+  if [ -z "$jid" ]; then
+    jid="$(resolve_group_jid "$url" "$key" "$inst" "$WHATSAPP_ALERT_GROUP_NAME")"
+    if [ -z "$jid" ]; then
+      warn "WhatsApp não enviado: não achei um grupo com o nome configurado em WHATSAPP_ALERT_GROUP_NAME (ou o Evolution não respondeu)."
+      return 0
+    fi
+    [ -n "${GITHUB_ACTIONS:-}" ] && echo "::add-mask::$jid"
   fi
   code="$(jq -n --arg n "$jid" --arg t "$text" '{number:$n,text:$t}' \
     | curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST \
